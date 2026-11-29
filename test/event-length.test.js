@@ -84,10 +84,10 @@ describe('אורך: המוח מכריע, הקוד ממיר (26.11.2026)', () => 
     assert.match(buildPrompt({ text: 'x', candidates: [{ key: 'e1', label: 'תור' }] }), /duration_text/);
     assert.doesNotMatch(buildPrompt({ text: 'x' }), /duration_text/);
   });
-  test('המאמת: duration_text שהומצא נדחה, מילה במילה מתקבל', () => {
+  test('המאמת: duration_text שהומצא לא פוסל את ההבנה (מאופס ל-null), מילה במילה מתקבל, לא-מחרוזת נדחה', () => {
     const base = { kind: 'personal_event', subject: null, topic: null, date_text: null, new_date_text: null, time_text: null, new_room: null, end_date_text: null, uncertain: [], match: 'e1', match_sure: true };
     assert.equal(isValidUnderstanding({ ...base, duration_text: 'חצי שעה' }, 'זה חצי שעה', ['e1']), true);
-    assert.equal(isValidUnderstanding({ ...base, duration_text: 'שעתיים' }, 'זה חצי שעה', ['e1']), false);
+    assert.equal(isValidUnderstanding({ ...base, duration_text: 'שעתיים' }, 'זה חצי שעה', ['e1']), true);
     assert.equal(isValidUnderstanding({ ...base, duration_text: 5 }, 'זה חצי שעה', ['e1']), false);
     assert.equal(isValidUnderstanding({ ...base, duration_text: null }, 'זה חצי שעה', ['e1']), true);
   });
@@ -107,6 +107,15 @@ describe('normalize של duration_text (דרך understandSource)', () => {
     const base = { kind: 'personal_event', subject: null, topic: null, date_text: null, new_date_text: null, time_text: null, new_room: null, uncertain: [], match: 'e1', match_sure: true };
     assert.equal((await run({ ...base, duration_text: ' חצי שעה ' })).understanding.duration_text, 'חצי שעה');
     assert.equal((await run(base)).understanding.duration_text, null);
+  });
+  test('duration_text שלא הועתק מההודעה: ההבנה נשמרת והשדה null (בלי מעבר למודל הבא)', async () => {
+    const { understandSource } = await import('../lib/intake-brain.js');
+    const base = { kind: 'personal_event', subject: null, topic: null, date_text: null, new_date_text: null, time_text: null, new_room: null, uncertain: [], match: 'e1', match_sure: true, duration_text: '45 דקות' };
+    const res = await understandSource({ sql: fakeSql(() => []), source: { raw_content: 'זה ארבעים וחמש דקות' }, apiKey: 'k', candidates: [{ key: 'e1', label: 'תור' }],
+      ask: async ({ schema }) => (schema(base) ? { ok: true, model: 'm', data: base } : { ok: false, reason: 'schema' }) });
+    assert.equal(res.ok, true);
+    assert.equal(res.understanding.duration_text, null);
+    assert.equal(res.understanding.match, 'e1');
   });
 });
 
