@@ -701,6 +701,8 @@
   .cal-item.lesson { background: var(--cal-school); color: var(--cal-ink); }
   .cal-item.lesson::before { content: ""; position: absolute; inset-block: 0; inset-inline-start: 0; width: 5px; background: var(--sf, transparent); }
   .cal-item.lesson .cal-time { color: inherit; opacity: .72; }
+  .cal-item.cancelled .cal-title, .wk-it.cancelled .t, s.struck { text-decoration: line-through; }
+  .cal-item.cancelled .cal-tag { color: inherit; }
   .cal-item.brk { background: var(--sep); box-shadow: none; padding-block: 6px; }
   .cal-item.brk .cal-title { font-size: 14px; font-weight: 400; color: var(--label2); }
   .cal-item.exam { background: var(--sf); color: var(--cal-ink); }
@@ -1159,7 +1161,7 @@ function textBlock(text, key, opts = {}) {
   toggle.type = 'button';
   toggle.setAttribute('aria-expanded', String(open));
   toggle.setAttribute('aria-controls', detailId);
-  const detail = el('div', 'txt detail', parts.detail); // textContent בלבד, לעולם לא innerHTML
+  const detail = setStruck(el('div', 'txt detail', parts.detail), parts.detail); // textContent בלבד, לעולם לא innerHTML
   detail.id = detailId;
   detail.hidden = !open;
   toggle.addEventListener('click', () => {
@@ -1174,8 +1176,16 @@ function textBlock(text, key, opts = {}) {
   return out;
 }
 
+// קו חוצה: מה שבין שני U+2064 (שיעור שבוטל, lib/lesson-cancel.js). textContent בלבד, בלי innerHTML.
+function setStruck(node, text) {
+  if (!String(text).includes('\u2064')) return node;
+  node.textContent = '';
+  String(text).split('\u2064').forEach((part, i) => node.append(i % 2 ? el('s', 'struck', part) : document.createTextNode(part)));
+  return node;
+}
+
 function clampedBlock(text, key, { lines, label } = {}) {
-  const node = el('div', 'txt', text ?? '');
+  const node = setStruck(el('div', 'txt', text ?? ''), text ?? '');
   if (!state.expanded.has(key)) {
     node.classList.add('clamp');
     if (lines === 2) node.classList.add('clamp2');
@@ -2064,7 +2074,7 @@ function renderBriefScreen() {
   if (!state.bfOpen) return;
   if (!state.brief) { closeBrief(); return; } // השרת כבר לא מחזיר בריף (למשל עבר חצות): סוגרים
   const row = el('div', 'rvrow');
-  row.append(el('div', 'txt', state.brief.text));
+  row.append(setStruck(el('div', 'txt', state.brief.text), state.brief.text));
   bfBodyEl.replaceChildren(row);
 }
 
@@ -3436,7 +3446,7 @@ function calStripDots(day) {
   const seen = new Set();
   const add = (key, color) => { if (!seen.has(key) && out.length < CAL_STRIP_MAX) { seen.add(key); out.push(color); } };
   const items = Array.isArray(day?.items) ? day.items : [];
-  if (items.some((i) => i.kind === 'lesson')) add('school', 'var(--cal-school)');
+  if (items.some((i) => i.kind === 'lesson' && !i.cancelled)) add('school', 'var(--cal-school)');
   items.filter((i) => i.kind === 'exam' && !i.makeup && calSubjectColors(i.subject)).forEach((i) => add('exam:' + i.subject, calSubjectColors(i.subject)[0]));
   if (items.some((i) => i.kind === 'exam' && (i.makeup || !calSubjectColors(i.subject)))) add('exam-plain', '');
   if (items.some((i) => i.kind === 'training')) add('train', 'var(--cal-training)');
@@ -3579,6 +3589,7 @@ function calItemNode(item, index) {
   } else {
     if (item.kind === 'lesson') {
       b.classList.add('lesson');
+      if (item.cancelled) b.classList.add('cancelled');
       calSetColors(b, item.subject); // בלי צבע בפלטה: בלי פס
     } else if (item.kind === 'exam') {
       b.classList.add('exam');
@@ -3589,7 +3600,8 @@ function calItemNode(item, index) {
     else b.classList.add(item.kind === 'training' ? 'train' : 'evt');
     const timeNode = el('span', 'cal-time tnum ltr', from || 'כל היום');
     if (!from) timeNode.classList.remove('ltr');
-    row.append(timeNode, el('span', 'cal-title', item.title));
+    row.append(timeNode, el('span', 'cal-title', item.cancelled ? item.label : item.title)); // שיעור שבוטל: השם עם קו, והמילה בתגית
+    if (item.cancelled) row.append(el('span', 'cal-tag', 'בוטל'));
     if (item.pending) row.append(el('span', 'cal-tag', 'ממתין לתשובה'));
     else if (range) { const tag = el('span', 'cal-tag ltr', range); row.append(tag); }
     else if (item.kind === 'exam' && !item.makeup) row.append(el('span', 'cal-tag', item.quiz ? 'מבדק' : 'מבחן'));
@@ -3863,10 +3875,10 @@ function calWeekItem(item, index, date) {
   const allDay = calIsAllDay(item);
   const from = allDay ? '' : calHm(item.start);
   const to = allDay ? '' : calHm(item.end);
-  b.setAttribute('aria-label', `${from ? (to ? `${from}–${to}` : from) : (calAllDayRange(item) ? `כל היום, ${calAllDayRange(item)}` : 'כל היום')}, ${item.kind === 'lesson' ? `${item.label ?? item.subject ?? item.title}${item.room ? `, חדר ${item.room}` : ''}` : (item.kind === 'exam' ? `${item.quiz ? 'מבדק' : 'מבחן'} ${item.subject || item.title}` : item.title)}${item.pending ? ', ממתין לתשובה' : ''}`);
+  b.setAttribute('aria-label', `${from ? (to ? `${from}–${to}` : from) : (calAllDayRange(item) ? `כל היום, ${calAllDayRange(item)}` : 'כל היום')}, ${item.kind === 'lesson' ? `${item.label ?? item.subject ?? item.title}${item.room ? `, חדר ${item.room}` : ''}` : (item.kind === 'exam' ? `${item.quiz ? 'מבדק' : 'מבחן'} ${item.subject || item.title}` : item.title)}${item.pending ? ', ממתין לתשובה' : ''}${item.cancelled ? ', בוטל' : ''}`);
   let top = item.title;
   let sub = '';
-  if (item.kind === 'lesson') { b.classList.add('lesson'); calSetColors(b, item.subject); top = calShortSubject(item.label || item.subject || item.title); sub = item.room ? String(item.room) : ''; }
+  if (item.kind === 'lesson') { b.classList.add('lesson'); calSetColors(b, item.subject); top = calShortSubject(item.label || item.subject || item.title); sub = item.room ? String(item.room) : ''; if (item.cancelled) { b.classList.add('cancelled'); sub = 'בוטל'; } }
   else if (item.kind === 'exam') {
     b.classList.add('exam'); // תמיד בצבע המקצוע ועם שם המקצוע (design-rules:382)
     if (item.quiz) b.classList.add('quiz');
