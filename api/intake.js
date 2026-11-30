@@ -22,6 +22,7 @@ import { syncEventForSource, syncEventsByMatchKeys } from '../lib/event-sync.js'
 import { understandSource, parseReplyTo } from '../lib/intake-brain.js';
 import { googleDayFromEnv } from '../lib/free-check.js';
 import { queueTaskCheck } from '../lib/personal-task.js';
+import { afterCancelIntake } from '../lib/lesson-cancel-google.js';
 
 // נטען בעצלות, כמו ב-lib/ops/cron-plan.js: בדיקות ובקשות שנדחות לא יוצרות חיבור לתור.
 const realSend = async (...args) => (await import('@vercel/queue')).send(...args);
@@ -101,6 +102,8 @@ export async function handle(request, {
   sendQueue = realSend,
   now = () => new Date(),
   eventSync = syncEventForSource,
+  // ביטול שיעור (lib/lesson-cancel-google.js): הורדה מיומן "בית ספר" ושורה בבועה, לבדיקות.
+  lessonCancel = afterCancelIntake,
   // בלוק 5 חלק א': הכתיבה ליומן "אימונים" אחרי לוז 4fitness (כמה אירועים לפי match_key), לבדיקות.
   fitnessSync = syncEventsByMatchKeys,
   understand = understandSource,
@@ -252,7 +255,10 @@ export async function handle(request, {
   }
   // שלב 2 של אירוע כללי (lib/away.js): אירוע של כמה ימים שנרשם עכשיו = כרטיס "בזמן החופשה" אחד, אם יש בטווח מבחן או למידה. לא זורק ולא משנה את התשובה.
   if (result?.status === 'recorded' && result.away === true) await offerAwayCards({ sql, now: now() });
-  return reply(200, typeof result?.reply === 'string' && result.reply !== '' ? result.reply : RECEIVED_REPLY);
+  // ביטול שיעור: רק כשהצינור סימן cancel; מקור שאינו ביטול שיעור = null, בלי קריאה ל-Google. לא זורק. כשל כאן מטופל שוב בבדיקה היומית.
+  const cancelNote = result?.status === 'recorded' && result.cancel === true ? await lessonCancel({ sql, sourceId: String(row.id), now: now() }) : null;
+  const answer = typeof result?.reply === 'string' && result.reply !== '' ? result.reply : RECEIVED_REPLY;
+  return reply(200, cancelNote ? `${answer}\n${cancelNote}` : answer);
 }
 
 // הנחה, לא אומת: פורמט ה-handler הוא ה-Web Standard "export default { fetch }" לפי תיעוד Vercel

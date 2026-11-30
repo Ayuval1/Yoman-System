@@ -662,7 +662,7 @@ describe('8.3-1: קליטה ב-processSource', () => {
   });
   test('הודעה 3 והודעה 4 בצינור: 3 נרשמת כמו היום, 4 שואלת מקצוע', async () => {
     const third = await intake(MSG3);
-    assert.deepEqual(third.result, { status: 'recorded', reply: 'נרשם · ביטול · פיזיקה · שיעורים 7, 8, 9 · שני 19.10' });
+    assert.deepEqual(third.result, { status: 'recorded', reply: 'נרשם · ביטול · פיזיקה · שיעורים 7, 8, 9 · שני 19.10', cancel: true });
     assert.equal(third.call.values.includes('איזה מקצוע?'), false);
     const fourth = await intake(MSG4);
     assert.equal(fourth.result.status, 'recorded');
@@ -671,7 +671,7 @@ describe('8.3-1: קליטה ב-processSource', () => {
   });
   test('"שני השיעורים האחרונים בוטלו היום": נרשם · ביטול · פיזיקה · שיעורים 8, 9 · שני 19.10', async () => {
     const { result, call } = await intake('שני השיעורים האחרונים בוטלו היום');
-    assert.deepEqual(result, { status: 'recorded', reply: 'נרשם · ביטול · פיזיקה · שיעורים 8, 9 · שני 19.10' });
+    assert.deepEqual(result, { status: 'recorded', reply: 'נרשם · ביטול · פיזיקה · שיעורים 8, 9 · שני 19.10', cancel: true });
     assert.deepEqual(factsJsonOf(call).map((f) => `${f.field}=${f.value}:${f.origin}`), ['type=cancel:read', 'subject=פיזיקה:inferred', 'date=2026-10-19:inferred', 'lesson=8,9:inferred']);
   });
   test('ערוץ הקיצור: אותו משפט לא נרשם כיציאה מוקדמת (נופל כמו היום)', async () => {

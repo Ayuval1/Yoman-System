@@ -57,6 +57,8 @@ import { loadTimetable } from '../lib/timetable.js';
 import { loadCalendar, validateCalendarRange, loadYear, validateYearFrom } from '../lib/calendar-view.js';
 import { examLineAt, applyExamChanges } from '../lib/exam-line.js';
 import { briefCardData } from '../lib/brief-view.js';
+import { loadCancelRows } from '../lib/lesson-cancel.js';
+import { afterCancelAnswer, afterCancelIntake } from '../lib/lesson-cancel-google.js';
 import { loadQuotaCard } from '../lib/brain/state.js';
 import { googleDayFromEnv } from '../lib/free-check.js';
 import { answerTaskQuestion, closeQuestionsForTask, queueTaskCheck } from '../lib/personal-task.js';
@@ -234,7 +236,8 @@ async function buildBrief({ sql, timetable, tasks, pending, now }) {
     const answers = await loadExamAnswers(sql); // לא זורק: כשל = מפה ריקה
     const exams = applyExamChanges(undefined, await loadExamChanges(sql)); // בלוק 4: מבחן שנדחה / בוטל. לא זורק: כשל = הלוח כמו שהוא
     const away = await awayOn(sql, localDateIso(now, 'Asia/Jerusalem')); // לא זורק: כשל = בלי השורה
-    return briefCardData({ now, timetable: table, tasks, pending: questions, answers, exams, away });
+    const cancelRows = await loadCancelRows(sql, localDateIso(now, 'Asia/Jerusalem')); // לא זורק
+    return briefCardData({ now, timetable: table, tasks, pending: questions, answers, exams, away, cancelRows });
   } catch (error) {
     console.error('chat: בניית הבריף נכשלה:', error?.name);
     return null;
@@ -283,7 +286,7 @@ async function loadGoogleConnected(sql) {
 // sendQueue (בלוק 4, אופציונלי, לבדיקות): השליחה לתור של "בוצע?" אחרי תשובה ל"עד מתי?" עם שעה ברורה.
 // blobToken, upload (שלב 8.6-3, אופציונלי, לבדיקות): הטוקן של Vercel Blob וההעלאה עצמה. בדיקות מזריקות upload ולא נוגעות ברשת.
 // keysSync (בלוק 5, אופציונלי, לבדיקות): הכתיבה ליומן לפי match_key אחרי תשובה לשאלת ריצה (lib/event-sync.js, syncEventsByMatchKeys).
-export async function handle(request, { sql, secret = process.env[SECRET_ENV_NAME], timetable, now = () => new Date(), eventSync = syncEventAfterAnswer, googleDay = googleDayFromEnv({ sql }), sendQueue = realSend, sourceSync = syncEventForSource, keysSync = syncEventsByMatchKeys, blobToken = process.env[BLOB_TOKEN_ENV_NAME], upload, readBlob } = {}) {
+export async function handle(request, { sql, secret = process.env[SECRET_ENV_NAME], timetable, now = () => new Date(), eventSync = syncEventAfterAnswer, googleDay = googleDayFromEnv({ sql }), sendQueue = realSend, sourceSync = syncEventForSource, keysSync = syncEventsByMatchKeys, blobToken = process.env[BLOB_TOKEN_ENV_NAME], upload, readBlob, cancelAnswer = afterCancelAnswer, cancelSource = afterCancelIntake } = {}) {
   if (request.method !== 'GET' && request.method !== 'POST') return reply(405, 'Method Not Allowed');
   if (!secret) {
     console.error(`${SECRET_ENV_NAME} לא מוגדר בשרת`);
@@ -473,6 +476,7 @@ export async function handle(request, { sql, secret = process.env[SECRET_ENV_NAM
             console.error('chat: כתיבה ליומן נכשלה:', error?.name);
           }
         }
+        if (matched.replayed?.status === 'recorded' && matched.replayed.cancel === true) await cancelSource({ sql, sourceId: String(matched.replayed.sourceId), now: now(), timetable }); // "לא, חדש" שהוא ביטול שיעור. לא זורק
         if (matched.status === 'answered') await offerAwayCards({ sql, now: now() }); // אירוע של כמה ימים שהוזז: כרטיס "בזמן החופשה" (lib/away.js). לא זורק
         const items = matched.status === 'answered' ? await loadCreatedItems(sql, matched.created) : [];
         const pending = await loadPending(sql, timetable, now());
@@ -598,6 +602,8 @@ export async function handle(request, { sql, secret = process.env[SECRET_ENV_NAM
       } catch (error) {
         console.error('chat: כתיבה ליומן נכשלה:', error?.name);
       }
+      // ביטול שיעור שהושלם בתשובה (תאריך או מספר שיעור): הורדה מיומן "בית ספר" ושורה בבועה, לפני טעינת הפריטים. לא זורק.
+      await cancelAnswer({ sql, messageId: action.messageId, now: now(), timetable });
     }
     if (result.status === 'answered') await offerAwayCards({ sql, now: now() }); // אירוע של כמה ימים נרשם או תוקן: כרטיס "בזמן החופשה" (lib/away.js). לא זורק
     const items = result.status === 'answered' ? await loadCreatedItems(sql, result.created ?? {}) : [];
