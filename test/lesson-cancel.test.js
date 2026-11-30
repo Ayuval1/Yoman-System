@@ -27,7 +27,9 @@ const SRC = '11111111-1111-4111-8111-111111111111';
 const SCHOOL_CAL = 'school-cal-id@group.calendar.google.com';
 
 const source = (id, fields) => Object.entries(fields).map(([field, value]) => ({ source_id: id, field, value }));
-const cancel = (lesson, extra = {}, id = SRC) => source(id, { type: 'cancel', date: SUNDAY, ...(lesson ? { lesson } : {}), ...extra });
+// sure_cancel: עובדת הוודאות שהקליטה כותבת לניסוח חד-משמעי (lib/lesson-cancel-clear.js).
+const sure = (lesson) => (/^\d(,\d)*$/.test(lesson ?? '') ? { sure_cancel: `${lesson}|` } : {});
+const cancel = (lesson, extra = {}, id = SRC) => source(id, { type: 'cancel', date: SUNDAY, ...(lesson ? { lesson } : {}), ...sure(lesson), ...extra });
 const slots = TIMETABLE.slots.filter((s) => s.weekday === 1);
 const subjectAt = (period) => slots.find((s) => s.period === period).subject;
 const periods = (rows, date = SUNDAY) => [...cancelledPeriods(rows, date, slots)].sort((a, b) => a - b);

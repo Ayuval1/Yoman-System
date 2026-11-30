@@ -9,6 +9,7 @@ import { afterCancelIntake } from '../lib/lesson-cancel-google.js';
 import { extractFacts } from '../lib/intake-facts.js';
 import { processSource } from '../lib/intake-process.js';
 import { decideAbsence } from '../lib/homework-absence.js';
+import { sureCancelFact } from '../lib/lesson-cancel-clear.js';
 import { schoolSummary } from '../lib/brief-view.js';
 import { TOKEN_ENDPOINT, CALENDAR_LIST_ENDPOINT } from '../lib/google.js';
 import { CONFIG, ACCESS_TOKEN, encRefresh } from './google-fixtures.js';
@@ -26,7 +27,8 @@ const source = (fields) => Object.entries(fields).map(([field, value]) => ({ sou
 const periods = (rows, date = SUNDAY) => [...cancelledPeriods(rows, date, slots)].sort((a, b) => a - b);
 const extract = (text, type) => extractFacts({ text, receivedAt: NOW, channel: 'shortcut', timetable: TIMETABLE, forcedType: type });
 const valuesOf = (result) => Object.fromEntries(result.facts.map((f) => [f.field, f.value]));
-const rowsFrom = (result, extra = {}) => source({ type: result.type, ...valuesOf(result), ...extra });
+const sure = (type, text) => { const fact = sureCancelFact(type, text); return fact ? { [fact.field]: fact.value } : {}; };
+const rowsFrom = (result, extra = {}, text = '') => source({ type: result.type, ...valuesOf(result), ...sure(result.type, text), ...extra });
 
 describe('חילוץ: שעת הסיום ומספר השיעור נשמרים', () => {
   for (const text of SENTENCES) {
@@ -37,11 +39,11 @@ describe('חילוץ: שעת הסיום ומספר השיעור נשמרים', (
         assert.equal(facts.end_time, '13:25');
         assert.equal(facts.lesson, '7');
         assert.equal(facts.date, undefined, 'בלי מילת יום אין תאריך: לא ממציאים');
-        assert.deepEqual(periods(rowsFrom(result)), [], 'בלי תאריך לא מבטלים');
-        assert.deepEqual(periods(rowsFrom(result, { date: SUNDAY })), [7]);
+        assert.deepEqual(periods(rowsFrom(result, {}, text)), [], 'בלי תאריך לא מבטלים');
+        assert.deepEqual(periods(rowsFrom(result, { date: SUNDAY }, text)), [7]);
       });
       test(`${type}: היום, ${text}`, () => {
-        assert.deepEqual(periods(rowsFrom(extract(`היום ${text}`, type))), [7]);
+        assert.deepEqual(periods(rowsFrom(extract(`היום ${text}`, type), {}, `היום ${text}`)), [7]);
       });
     }
   }
@@ -66,7 +68,7 @@ describe('חילוץ: שעת הסיום ומספר השיעור נשמרים', (
 
 describe('אילו שיעורים בוטלו לפי שעת הסיום', () => {
   for (const type of TYPES) {
-    const rows = (extra) => source({ type, date: SUNDAY, ...extra });
+    const rows = ({ end_time: end, ...extra }) => source({ type, date: SUNDAY, end_time: end, ...sure(type, `מסיימים ב-${end}`), ...extra });
     test(`${type}: שעת סיום בלבד מבטלת את מה שמתחיל מאז`, () => {
       assert.deepEqual(periods(rows({ end_time: '13:25' })), [7]);
       const from = slots.filter((s) => s.startsAt >= '12:00').map((s) => s.period).sort((a, b) => a - b);
@@ -79,7 +81,7 @@ describe('אילו שיעורים בוטלו לפי שעת הסיום', () => {
     });
   }
   test('short_day עם מספר שיעור בלבד', () => {
-    assert.deepEqual(periods(source({ type: 'short_day', date: SUNDAY, lesson: '7' })), [7]);
+    assert.deepEqual(periods(source({ type: 'short_day', date: SUNDAY, lesson: '7', sure_cancel: '7|' })), [7]);
   });
   test('short_day שמור עם תאריך בלבד: כלום', () => {
     assert.deepEqual(periods(source({ type: 'short_day', date: SUNDAY })), []);
@@ -87,7 +89,7 @@ describe('אילו שיעורים בוטלו לפי שעת הסיום', () => {
   test('שאלת שיעורי בית: רצף שירד לפי שעת הסיום מושתק', () => {
     const slot = slots.find((s) => s.period === 7);
     const sequence = { lessonDate: SUNDAY, subject: slot.subject, startPeriod: 7, endPeriod: 7 };
-    const rows = source({ type: 'short_day', date: SUNDAY, end_time: '13:25' });
+    const rows = source({ type: 'short_day', date: SUNDAY, end_time: '13:25', sure_cancel: '|13:25' });
     assert.equal(decideAbsence({ rows, sequence, timetable: TIMETABLE }).cancelled, true);
   });
 });
@@ -114,7 +116,7 @@ describe('מהקליטה עד Google', () => {
     });
   }
   test('short_day אחרי קליטה: Google והבועה', async () => {
-    const rows = source({ type: 'short_day', date: SUNDAY, end_time: '13:25' });
+    const rows = source({ type: 'short_day', date: SUNDAY, end_time: '13:25', sure_cancel: '|13:25' });
     const sql = fakeSql((text) => {
       if (text.includes('google_credentials')) return [{ refresh_token_enc: encRefresh() }];
       return text.includes('lesson-cancel') || text.includes('cancel-source') ? rows : [];
