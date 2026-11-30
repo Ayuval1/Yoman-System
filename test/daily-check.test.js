@@ -34,6 +34,7 @@ function fakeSql({
       return [{ recorded: 0, unclassified: 0, duplicate: 0, failed: 0, no_outcome: 0, ...intake }];
     }
     if (text.includes('FROM events')) return []; // סריקת האירועים (שלב 8.3-4): אין מה לכתוב
+    if (text.includes('lesson-cancel')) return []; // ביטולי שיעורים (lib/lesson-cancel.js): אין
     if (text.includes('FROM google_credentials')) return creds ? [creds] : [];
     if (text.includes('FROM google_watch_channels')) {
       if (failWatch) throw new Error('boom');

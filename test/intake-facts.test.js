@@ -224,7 +224,7 @@ describe('extractFacts: שדות חיוניים לפי סוג (35, סעיף 3.8.
     assert.equal(read.understood, true);
     const inferred = extract('מחר יום מקוצר, משתחררים ב-12:00');
     assert.equal(inferred.certainty, 'probable');
-    assert.equal(inferred.facts.length, 1);
+    assert.deepEqual(inferred.facts.map((f) => f.field), ['date', 'end_time']);
     assert.equal(inferred.understood, true);
   });
   test('יום מקוצר בלי תאריך: חסר רק התאריך (אין מקצוע ואין שיעור, וזה לא שדה חסר)', () => {

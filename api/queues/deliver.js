@@ -26,6 +26,7 @@ import { examLineAt, applyExamChanges } from '../../lib/exam-line.js';
 import { sequenceFromKey } from '../../lib/homework-schedule.js';
 import { createLessonAsk, loadOpenTasks } from '../../lib/homework-view.js';
 import { loadAbsenceRows, decideAbsence } from '../../lib/homework-absence.js';
+import { loadCancelRows } from '../../lib/lesson-cancel.js';
 import { createExamAsks, loadExamAnswers, loadExamChanges } from '../../lib/exam-ask.js';
 import { ensureVacationMorning, ensureVacationEvening } from '../../lib/vacation-ask.js';
 import { offerStudyPlans } from '../../lib/study-plan.js';
@@ -158,7 +159,8 @@ async function deliverBrief({ sql, parsed, detail, ok, lateSeconds, deliveredAt,
   const listening = exists ? null : listenBriefLine(pickForDay(await loadListening(sql), dateIso));
   const away = exists ? null : await awayOn(sql, dateIso); // אירוע של כמה ימים היום (lib/away.js). לא זורק: כשל = בלי השורה
   const fitness = exists ? null : await fitnessReminderLine(sql, dateIso); // לוז 4fitness לא הגיע (lib/fitness-reminder.js). לא זורק: כשל = בלי השורה
-  const brief = composeBrief({ dateIso, timetable: table, tasks, pending, partial, answers, exams, listening, away, fitness });
+  const cancelRows = await loadCancelRows(sql, dateIso); // שיעורים שבוטלו היום. לא זורק
+  const brief = composeBrief({ dateIso, timetable: table, tasks, pending, partial, answers, exams, listening, away, fitness, cancelRows });
   let created = false;
   if (!exists) {
     const rows = await sql`
@@ -512,7 +514,9 @@ async function deliverClose({ sql, parsed, detail, ok, lateSeconds, deliveredAt,
       console.error('queue-deliver: רישום כשל Google של הסגירה נכשל:', error?.name);
     }
   }
+  const cancelRows = await loadCancelRows(sql, tomorrowIso); // שיעורים שבוטלו מחר. לא זורק
   const closing = composeClosing({
+    cancelRows,
     dateIso, tomorrowIso, examLine, tasks, pending, done, timetable: table, trainings, events,
     received: received ? received.lines : null, notUnderstood: received ? received.notUnderstood : 0, unsure: received ? received.unsure : [],
   });
