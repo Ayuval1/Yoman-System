@@ -96,6 +96,7 @@ describe('exam-ask: createExamAsk (פקודה אחת, אידמפוטנטית)', 
 });
 
 describe('exam-ask: createExamAsks (חלון, אידמפוטנטיות, כשל לא נזרק)', () => {
+  const BEFORE_EXAM = new Date('2026-11-27T05:00:00.000Z'); // קבוע: בלי זה הבדיקה נופלת אחרי 1.12
   // מסד מדומה שזוכר: exam_asks לפי תאריך, ושורות messages שנוצרו רק כשה-ask נוצר עכשיו (כמו ה-CTE האמיתי).
   const statefulDb = () => {
     const state = { asks: new Map(), messages: [] };
@@ -113,22 +114,22 @@ describe('exam-ask: createExamAsks (חלון, אידמפוטנטיות, כשל �
 
   test('ב-29.11: נוצרת שאלה אחת ל-1.12', async () => {
     const sql = statefulDb();
-    assert.equal(await createExamAsks({ sql, todayIso: '2026-11-29' }), 1);
+    assert.equal(await createExamAsks({ sql, todayIso: '2026-11-29', now: BEFORE_EXAM }), 1);
     assert.deepEqual([...sql.state.asks.keys()], ['2026-12-01']);
     assert.equal(sql.state.messages.length, 1);
   });
   test('מחוץ לחלון (27.11, וגם 1.12 עצמו): לא נוצרת ולא נשלחת אף פקודה', async () => {
     for (const todayIso of ['2026-11-27', '2026-12-01', '2026-12-02', '2026-10-30']) {
       const sql = statefulDb();
-      assert.equal(await createExamAsks({ sql, todayIso }), 0, todayIso);
+      assert.equal(await createExamAsks({ sql, todayIso, now: BEFORE_EXAM }), 0, todayIso);
       assert.equal(sql.calls.length, 0, todayIso);
     }
   });
   test('לא נוצרת פעמיים: כל ריצת בריף בחלון מנסה, אבל שורת messages אחת בלבד', async () => {
     const sql = statefulDb();
-    assert.equal(await createExamAsks({ sql, todayIso: '2026-11-28' }), 1);
-    assert.equal(await createExamAsks({ sql, todayIso: '2026-11-29' }), 0);
-    assert.equal(await createExamAsks({ sql, todayIso: '2026-11-30' }), 0);
+    assert.equal(await createExamAsks({ sql, todayIso: '2026-11-28', now: BEFORE_EXAM }), 1);
+    assert.equal(await createExamAsks({ sql, todayIso: '2026-11-29', now: BEFORE_EXAM }), 0);
+    assert.equal(await createExamAsks({ sql, todayIso: '2026-11-30', now: BEFORE_EXAM }), 0);
     assert.equal(sql.calls.length, 3, 'כל ריצה מנסה');
     assert.equal(sql.state.messages.length, 1);
   });
@@ -144,7 +145,7 @@ describe('exam-ask: createExamAsks (חלון, אידמפוטנטיות, כשל �
   test('כשל יצירה (למשל הטבלה לא קיימת): לא נזרק, מוחזר 0, ובלוג רק שם השגיאה', async (t) => {
     const log = captureConsole(t);
     const sql = fakeSql(() => { throw dbError('relation "exam_asks" does not exist'); });
-    assert.equal(await createExamAsks({ sql, todayIso: '2026-11-29' }), 0);
+    assert.equal(await createExamAsks({ sql, todayIso: '2026-11-29', now: BEFORE_EXAM }), 0);
     assert.match(log.text(), /NeonDbError/);
     assert.doesNotMatch(log.text(), /does not exist|relation|exam_asks/);
   });
