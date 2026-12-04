@@ -215,3 +215,29 @@ describe('lesson-restore: יום בשם', () => {
     assert.match((await say('להחזיר שיעור 7 ביום שני', cancel())).result.reply, /אין מה להחזיר/);
   });
 });
+
+describe('lesson-restore: תיקוני הבודק', () => {
+  for (const [periods, label] of [['7', 'שיעור 7'], ['6,7', 'שיעורים 6 ו-7'], ['5,6,7', 'שיעורים 5 ו-6 ו-7']]) {
+    test(`ההצעה בבועה נקראת חזרה: ${label}`, async () => {
+      const rows = [...cancel(periods), ...cancel(periods, 1, NEXT_SUNDAY)];
+      const { result } = await say(`להחזיר ${label}`, rows);
+      const suggestion = result.reply.split('למשל: ')[1];
+      assert.deepEqual(readRestoreRequest(suggestion)?.periods, periods.split(',').map(Number));
+      assert.equal((await say(suggestion, rows)).saved.date, SUNDAY);
+    });
+  }
+  for (const date of ['31.11', '6.13', '31.11.2026', '0.12']) {
+    test(`תאריך שלא קיים: ${date}`, async () => {
+      const { result, saved } = await say(`להחזיר שיעור 7 ב-${date}`, cancel());
+      assert.deepEqual(saved, {});
+      assert.equal(result.restore, undefined);
+      assert.equal(result.reply, `התאריך ${date} לא קיים. לא החזרתי כלום.`);
+    });
+  }
+  test('בדיקה יומית שמשחזרת רק הפסקה: בלי בועה ריקה', async () => {
+    const d = deps(restored(), googleWorld({ deleted: [BREAK_6] }));
+    await syncLessonCancellations({ ...d, notify: true });
+    assert.ok(writes(d.fetchFn).some((w) => w.id === BREAK_6 && w.body?.status === 'confirmed'));
+    assert.equal(d.sql.find('cancel-note').length, 0);
+  });
+});
