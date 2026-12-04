@@ -262,7 +262,7 @@ describe('queue-deliver: ענף homework עם ביטול ויציאה מוקדמ
     assert.equal(rows.length, 1);
     assert.equal(sql.calls.length, 1);
     assert.doesNotMatch(sql.calls[0].text, /\b(INSERT|UPDATE|DELETE|TRUNCATE)\b/);
-    assert.match(sql.calls[0].text, /t\.value IN \('cancel', 'short_day', 'early_leave', 'personal_event'\)/);
+    assert.match(sql.calls[0].text, /t\.value IN \('cancel', 'short_day', 'early_leave', 'personal_event', 'lesson_restore'\)/);
     assert.deepEqual(sql.calls[0].values, [MONDAY]);
   });
 });

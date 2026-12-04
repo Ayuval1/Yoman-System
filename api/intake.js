@@ -22,7 +22,7 @@ import { syncEventForSource, syncEventsByMatchKeys } from '../lib/event-sync.js'
 import { understandSource, parseReplyTo } from '../lib/intake-brain.js';
 import { googleDayFromEnv } from '../lib/free-check.js';
 import { queueTaskCheck } from '../lib/personal-task.js';
-import { afterCancelIntake } from '../lib/lesson-cancel-google.js';
+import { afterCancelIntake, afterRestoreIntake } from '../lib/lesson-cancel-google.js';
 
 // נטען בעצלות, כמו ב-lib/ops/cron-plan.js: בדיקות ובקשות שנדחות לא יוצרות חיבור לתור.
 const realSend = async (...args) => (await import('@vercel/queue')).send(...args);
@@ -104,6 +104,8 @@ export async function handle(request, {
   eventSync = syncEventForSource,
   // ביטול שיעור (lib/lesson-cancel-google.js): הורדה מיומן "בית ספר" ושורה בבועה, לבדיקות.
   lessonCancel = afterCancelIntake,
+  // החזרת שיעור: שחזור ביומן "בית ספר" ושורה בבועה, לבדיקות.
+  lessonRestore = afterRestoreIntake,
   // בלוק 5 חלק א': הכתיבה ליומן "אימונים" אחרי לוז 4fitness (כמה אירועים לפי match_key), לבדיקות.
   fitnessSync = syncEventsByMatchKeys,
   understand = understandSource,
@@ -257,8 +259,10 @@ export async function handle(request, {
   if (result?.status === 'recorded' && result.away === true) await offerAwayCards({ sql, now: now() });
   // ביטול שיעור: רק כשהצינור סימן cancel; מקור שאינו ביטול שיעור = null, בלי קריאה ל-Google. לא זורק. כשל כאן מטופל שוב בבדיקה היומית.
   const cancelNote = result?.status === 'recorded' && result.cancel === true ? await lessonCancel({ sql, sourceId: String(row.id), now: now() }) : null;
+  const restoreNote = result?.status === 'recorded' && result.restore === true ? await lessonRestore({ sql, sourceId: String(row.id), now: now() }) : null;
+  const extraNote = cancelNote ?? restoreNote;
   const answer = typeof result?.reply === 'string' && result.reply !== '' ? result.reply : RECEIVED_REPLY;
-  return reply(200, cancelNote ? `${answer}\n${cancelNote}` : answer);
+  return reply(200, extraNote ? `${answer}\n${extraNote}` : answer);
 }
 
 // הנחה, לא אומת: פורמט ה-handler הוא ה-Web Standard "export default { fetch }" לפי תיעוד Vercel
