@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { parseTimetableMarkdown } from '../lib/timetable.js';
 import { cancelledPeriods, dayLessons, loadCancelRows } from '../lib/lesson-cancel.js';
+import { answerRestore } from '../lib/lesson-restore.js';
 import { readRestoreRequest } from '../lib/lesson-cancel-clear.js';
 import { afterRestoreIntake, planCancelDay, syncLessonCancellations } from '../lib/lesson-cancel-google.js';
 import { decideAbsence, loadAbsenceRows } from '../lib/homework-absence.js';
@@ -239,5 +240,19 @@ describe('lesson-restore: תיקוני הבודק', () => {
     await syncLessonCancellations({ ...d, notify: true });
     assert.ok(writes(d.fetchFn).some((w) => w.id === BREAK_6 && w.body?.status === 'confirmed'));
     assert.equal(d.sql.find('cancel-note').length, 0);
+  });
+});
+
+describe('כשל בקריאת הביטולים', () => {
+  test('loadCancelRows בלי strict בולע כשל; עם strict זורק', async (t) => {
+    const sql = fakeSql(() => { throw new Error('db down'); });
+    captureConsole(t);
+    assert.deepEqual(await loadCancelRows(sql, SUNDAY), []);
+    await assert.rejects(() => loadCancelRows(sql, SUNDAY, SUNDAY, { strict: true }), /db down/);
+  });
+  test('answerRestore: כשל קריאה נזרק ולא נכתבת הודעה "אין מה להחזיר"', async () => {
+    const sql = fakeSql(() => { throw new Error('db down'); });
+    await assert.rejects(() => answerRestore({ sql, source: { id: SRC, received_at: NOW }, request: { subjects: [], day: null }, timetable: TIMETABLE }), /db down/);
+    assert.equal(sql.find('lesson-restore').length, 0);
   });
 });
